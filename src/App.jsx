@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowLeft,
   ShieldCheck,
+  ScanEye,
   Terminal,
   Cloud,
   Network,
@@ -14,61 +15,170 @@ import {
   ArrowUpRight,
   GraduationCap,
   Award,
-  BriefcaseBusiness,
   Target,
+  X,
 } from "lucide-react";
 import "./App.css";
+
+const NAV_ITEMS = [
+  { id: "about", label: "About", index: "01" },
+  { id: "projects", label: "Projects", index: "02" },
+  { id: "career", label: "Career", index: "03" },
+  { id: "contact", label: "Contact", index: "04" },
+];
+
+const EXIT_DURATION = 320;
+const ENTER_DURATION = 600;
+const INTRO_TRANSITION_DURATION = 650;
 
 export default function App() {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const transitionTimerRef = useRef(null);
+  const navigationLockRef = useRef(false);
+  const overviewCloseTimerRef = useRef(null);
 
   const [entered, setEntered] = useState(false);
   const [page, setPage] = useState("intro");
-  const [booting, setBooting] = useState(true);
+  const [selectedNavPage, setSelectedNavPage] = useState("about");
+  const [transitionPhase, setTransitionPhase] = useState("idle");
+  const [isProjectOverviewOpen, setIsProjectOverviewOpen] = useState(false);
+  const [isProjectOverviewClosing, setIsProjectOverviewClosing] =
+    useState(false);
 
+  // Scroll to the top whenever the active page changes.
   useEffect(() => {
     window.scrollTo({
       top: 0,
       left: 0,
-      behavior: "instant",
+      behavior: "auto",
     });
   }, [page]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setBooting(false);
-    }, 3300);
-
-    return () => clearTimeout(timer);
-  }, []);
-
+  // Audio handling and timer cleanup.
   useEffect(() => {
     const audio = audioRef.current;
 
-    if (!audio) return undefined;
-
     const handleTimeUpdate = () => {
-      if (audio.currentTime >= 14) {
+      if (audio && audio.currentTime >= 14) {
         audio.pause();
         audio.currentTime = 0;
       }
     };
 
-    audio.addEventListener("timeupdate", handleTimeUpdate);
+    if (audio) {
+      audio.addEventListener("timeupdate", handleTimeUpdate);
+    }
 
     return () => {
-      audio.removeEventListener("timeupdate", handleTimeUpdate);
-      audio.pause();
+      if (audio) {
+        audio.removeEventListener("timeupdate", handleTimeUpdate);
+        audio.pause();
+      }
 
       if (transitionTimerRef.current !== null) {
         window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
       }
     };
   }, []);
 
-  async function enterWorld() {
+  const openProjectOverview = useCallback(() => {
+    if (overviewCloseTimerRef.current !== null) {
+      window.clearTimeout(overviewCloseTimerRef.current);
+      overviewCloseTimerRef.current = null;
+    }
+    setIsProjectOverviewClosing(false);
+    setIsProjectOverviewOpen(true);
+  }, []);
+
+  const closeProjectOverview = useCallback(() => {
+    if (!isProjectOverviewOpen || isProjectOverviewClosing) return;
+    setIsProjectOverviewClosing(true);
+    overviewCloseTimerRef.current = window.setTimeout(() => {
+      setIsProjectOverviewOpen(false);
+      setIsProjectOverviewClosing(false);
+      overviewCloseTimerRef.current = null;
+    }, 220);
+  }, [isProjectOverviewOpen, isProjectOverviewClosing]);
+
+  // Keep the project overview accessible and prevent background scrolling while open.
+  useEffect(() => {
+    if (!isProjectOverviewOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") closeProjectOverview();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isProjectOverviewOpen, closeProjectOverview]);
+
+  useEffect(
+    () => () => {
+      if (overviewCloseTimerRef.current !== null) {
+        window.clearTimeout(overviewCloseTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // Clear any pending transition timer.
+  function clearTransitionTimer() {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+  }
+
+  // Navigate with an exit animation followed by an entrance animation.
+  function navigateTo(nextPage) {
+    const validPages = NAV_ITEMS.map((item) => item.id);
+
+    if (!validPages.includes(nextPage)) return;
+    if (nextPage === page) return;
+    if (navigationLockRef.current) return;
+
+    navigationLockRef.current = true;
+    setSelectedNavPage(nextPage);
+    clearTransitionTimer();
+
+    // Animate the current page out.
+    setTransitionPhase("exit");
+
+    transitionTimerRef.current = window.setTimeout(() => {
+      // Switch to the requested page after the exit animation.
+      setPage(nextPage);
+      setTransitionPhase("enter");
+
+      // Finish the entrance animation.
+      transitionTimerRef.current = window.setTimeout(() => {
+        setTransitionPhase("idle");
+        navigationLockRef.current = false;
+        transitionTimerRef.current = null;
+      }, ENTER_DURATION);
+    }, EXIT_DURATION);
+  }
+
+  // Return the appropriate animation class for the current page.
+  function getPageTransitionClass() {
+    if (transitionPhase === "exit") return "page-exit";
+    if (transitionPhase === "enter") return "page-enter";
+
+    return "";
+  }
+
+  // Start the cinematic intro experience.
+  function enterWorld() {
+    if (entered) return;
+
     setEntered(true);
 
     const audio = audioRef.current;
@@ -77,48 +187,160 @@ export default function App() {
     if (audio) {
       audio.currentTime = 0;
 
-      try {
-        await audio.play();
-      } catch {
-        // The portfolio still works if audio playback is blocked.
+      const audioPromise = audio.play();
+
+      if (audioPromise !== undefined) {
+        audioPromise.catch(() => {
+          // The portfolio still works if audio playback is blocked.
+        });
       }
     }
 
     if (video) {
       video.currentTime = 0;
       video.playbackRate = 0.7;
-      try {
-        await video.play();
-      } catch {
-        // The welcome screen remains available if video playback fails.
+
+      const videoPromise = video.play();
+
+      if (videoPromise !== undefined) {
+        videoPromise.catch(() => {
+          // The welcome screen remains available if video playback fails.
+        });
       }
     }
   }
 
+  // Transition from the welcome screen to the portfolio.
   function explorePortfolio() {
-    if (page !== "intro") return;
+    if (page !== "intro" || navigationLockRef.current) return;
+
+    navigationLockRef.current = true;
+    setSelectedNavPage("about");
+    clearTransitionTimer();
 
     setPage("transitioning");
 
     transitionTimerRef.current = window.setTimeout(() => {
       setPage("about");
-    }, 650);
+      setTransitionPhase("enter");
+
+      transitionTimerRef.current = window.setTimeout(() => {
+        setTransitionPhase("idle");
+        navigationLockRef.current = false;
+        transitionTimerRef.current = null;
+      }, ENTER_DURATION);
+    }, INTRO_TRANSITION_DURATION);
   }
 
   function continueFromAbout() {
-    setPage("projects");
+    navigateTo("projects");
   }
 
-  function continueFromProjects() {
-    setPage("career");
+  // Navigation links and sliding active indicator.
+  function renderNavigation(activePage) {
+    const activeIndex = NAV_ITEMS.findIndex((item) => item.id === activePage);
+
+    return (
+      <div
+        className="cyber-nav-links"
+        style={{
+          "--active-index": Math.max(activeIndex, 0),
+        }}
+        aria-label="Portfolio navigation"
+      >
+        <span className="nav-active-indicator" aria-hidden="true" />
+
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`cyber-nav-link ${
+              activePage === item.id ? "active" : ""
+            }`}
+            aria-current={activePage === item.id ? "page" : undefined}
+            disabled={transitionPhase !== "idle"}
+            onClick={() => navigateTo(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    );
   }
 
-  function continueFromCareer() {
-    setPage("contact");
+  // Portfolio logo.
+  function renderLogo() {
+    return (
+      <a
+        className="cyber-logo"
+        href="#about"
+        onClick={(event) => {
+          event.preventDefault();
+          navigateTo("about");
+        }}
+      >
+        <ShieldCheck size={23} />
+
+        <span>
+          HVA<span className="gold">.SECURITY</span>
+        </span>
+      </a>
+    );
   }
+
+  // Reusable navigation bar.
+  function renderNavbar(activePage, statusText) {
+    const activeItem = NAV_ITEMS.find((item) => item.id === activePage);
+
+    return (
+      <nav className="cyber-nav" aria-label="Main navigation">
+        {renderLogo()}
+
+        {renderNavigation(activePage)}
+
+        <div className="cyber-nav-status">
+          <span className="status-dot" />
+          {statusText}
+        </div>
+
+        <span className="nav-index">
+          {activeItem?.index} / {activeItem?.label.toUpperCase()}
+        </span>
+      </nav>
+    );
+  }
+
+  // Reusable portfolio footer.
+  function renderFooter() {
+    return (
+      <footer className="cyber-footer">
+        <span>HVA // DIGITAL PORTFOLIO</span>
+        <span>LEARN. BUILD. SECURE.</span>
+        <span>EST. {new Date().getFullYear()}</span>
+      </footer>
+    );
+  }
+
+  const pageStatus = {
+    about: "PORTFOLIO SYSTEM ONLINE",
+    projects: "PROJECT MODULE ONLINE",
+    career: "CAREER MODULE ONLINE",
+    contact: "CONTACT MODULE ONLINE",
+  };
 
   return (
     <>
+      {/* Persistent navigation: stays mounted while page content changes. */}
+      {page !== "intro" && page !== "transitioning" && (
+        <div className="shared-nav-shell">
+          {renderNavbar(selectedNavPage, pageStatus[selectedNavPage])}
+        </div>
+      )}
+
+      {/* =====================================
+          INTRO AND WELCOME SCREEN
+      ====================================== */}
+
       {(page === "intro" || page === "transitioning") && (
         <main
           className={`portfolio ${
@@ -134,7 +356,6 @@ export default function App() {
             src={`${import.meta.env.BASE_URL}videos/intro.mp4`}
             muted
             playsInline
-            webkit-playsinline="true"
             preload="auto"
           />
 
@@ -207,28 +428,18 @@ export default function App() {
         </main>
       )}
 
-      {/* ABOUT SCREEN */}
+      {/* =====================================
+          ABOUT SCREEN
+      ====================================== */}
+
       {page === "about" && (
-        <section id="about" className="about-section about-visible">
+        <section
+          id="about"
+          className={`about-section about-visible ${getPageTransitionClass()}`}
+        >
           <div className="about-grid-bg" />
           <div className="about-glow about-glow-one" />
           <div className="about-glow about-glow-two" />
-
-          <nav className="cyber-nav">
-            <a className="cyber-logo" href="#about">
-              <ShieldCheck size={23} />
-              <span>
-                HVA<span className="gold">.SECURITY</span>
-              </span>
-            </a>
-
-            <div className="cyber-nav-status">
-              <span className="status-dot" />
-              PORTFOLIO SYSTEM ONLINE
-            </div>
-
-            <span className="nav-index">01 / ABOUT</span>
-          </nav>
 
           <div className="about-layout">
             <div className="about-copy">
@@ -284,7 +495,11 @@ export default function App() {
                 </span>
               </div>
 
-              <button className="cyber-continue" onClick={continueFromAbout}>
+              <button
+                className="cyber-continue"
+                onClick={continueFromAbout}
+                disabled={transitionPhase !== "idle"}
+              >
                 <span>VIEW MY PROJECTS</span>
                 <ArrowRight size={17} />
               </button>
@@ -305,7 +520,14 @@ export default function App() {
                 <div className="core-crosshair crosshair-vertical" />
 
                 <div className="core-center">
-                  <Fingerprint size={74} strokeWidth={1} />
+                  <div className="fingerprint-scanner">
+                    <Fingerprint
+                      className="fingerprint-icon"
+                      size={78}
+                      strokeWidth={1.35}
+                    />
+                    <span className="fingerprint-scan-line" />
+                  </div>
                   <span>IDENTITY VERIFIED</span>
                 </div>
 
@@ -327,23 +549,26 @@ export default function App() {
 
                 <div className="terminal-content">
                   <p>
-                    <span className="terminal-green">root@hva</span>:~$ whoami
+                    <span className="terminal-green">root@hva</span>
+                    :~$ whoami
                   </p>
 
                   <p className="terminal-output">Cybersecurity Learner</p>
 
                   <p>
-                    <span className="terminal-green">root@hva</span>:~$ focus
-                    --list
+                    <span className="terminal-green">root@hva</span>
+                    :~$ focus --list
                   </p>
 
                   <p className="terminal-output">[+] Cloud Security</p>
+
                   <p className="terminal-output">[+] Network Defence</p>
+
                   <p className="terminal-output">[+] Secure Systems</p>
 
                   <p>
-                    <span className="terminal-green">root@hva</span>:~${" "}
-                    <span className="terminal-cursor">_</span>
+                    <span className="terminal-green">root@hva</span>
+                    :~$ <span className="terminal-cursor">_</span>
                   </p>
                 </div>
               </div>
@@ -355,43 +580,19 @@ export default function App() {
             </div>
           </div>
 
-          <footer className="cyber-footer">
-            <span>HVA // DIGITAL PORTFOLIO</span>
-            <span>LEARN. BUILD. SECURE.</span>
-            <span>EST. {new Date().getFullYear()}</span>
-          </footer>
+          {renderFooter()}
         </section>
       )}
 
-      {/* PROJECTS SCREEN */}
+      {/* =====================================
+          PROJECTS SCREEN
+      ====================================== */}
+
       {page === "projects" && (
-        <section className="projects-section">
+        <section className={`projects-section ${getPageTransitionClass()}`}>
           <div className="about-grid-bg" />
           <div className="about-glow about-glow-one" />
           <div className="about-glow about-glow-two" />
-
-          <nav className="cyber-nav">
-            <a
-              className="cyber-logo"
-              href="#projects"
-              onClick={(event) => {
-                event.preventDefault();
-                setPage("about");
-              }}
-            >
-              <ShieldCheck size={23} />
-              <span>
-                HVA<span className="gold">.SECURITY</span>
-              </span>
-            </a>
-
-            <div className="cyber-nav-status">
-              <span className="status-dot" />
-              PROJECT MODULE ONLINE
-            </div>
-
-            <span className="nav-index">02 / PROJECTS</span>
-          </nav>
 
           <div className="projects-content" id="projects">
             <div className="section-kicker">
@@ -411,11 +612,14 @@ export default function App() {
             </p>
 
             <div className="project-grid">
+              {/* PROJECT 01 */}
+
               <article className="project-card">
                 <div className="project-card-top">
                   <div className="project-icon">
                     <ShieldCheck size={30} />
                   </div>
+
                   <span className="project-number">PROJECT_01</span>
                 </div>
 
@@ -448,43 +652,388 @@ export default function App() {
                 </a>
               </article>
 
+              {/* PROJECT 02 */}
+
               <article className="project-card">
                 <div className="project-card-top">
                   <div className="project-icon">
                     <Code2 size={30} />
                   </div>
+
                   <span className="project-number">PROJECT_02</span>
                 </div>
 
                 <p className="project-category">
-                  ARTIFICIAL INTELLIGENCE / ROBOTICS
+                  ROBOTICS / FIRE SAFETY / REMOTE CONTROL
                 </p>
 
-                <h2>AI-Based Smart Firefighting and Rescue Robot</h2>
+                <h2>Smart Firefighting and Rescue Robot</h2>
 
                 <p className="project-description">
-                  A smart robotics concept focused on assisting firefighting and
-                  rescue operations through intelligent fire detection, rapid
-                  response, and support in hazardous environments.
+                  A basic working robot prototype developed to demonstrate
+                  remote-controlled movement and a water-spraying mechanism for
+                  a controlled firefighting demonstration.
                 </p>
 
                 <div className="project-tags">
-                  <span>Artificial Intelligence</span>
                   <span>Robotics</span>
+                  <span>Remote Control</span>
                   <span>Fire Safety</span>
                 </div>
 
-                <div className="project-link project-link-static">
+                <button
+                  type="button"
+                  className="project-link project-link-button"
+                  onClick={openProjectOverview}
+                  aria-haspopup="dialog"
+                  aria-expanded={isProjectOverviewOpen}
+                >
                   <span>PROJECT OVERVIEW</span>
                   <ArrowRight size={16} />
+                </button>
+              </article>
+
+              {/* PROJECT 03 */}
+
+              <article className="project-card project-card-wide">
+                <div className="project-card-top">
+                  <div className="project-icon">
+                    <ScanEye size={30} />
+                  </div>
+
+                  <span className="project-number">PROJECT_03</span>
                 </div>
+
+                <p className="project-category">
+                  CYBERSECURITY / SCAM DETECTION / WEB DEVELOPMENT
+                </p>
+
+                <h2>ScamLens – Multilingual Scam Detection</h2>
+
+                <p className="project-description">
+                  A multilingual scam detection platform designed to identify
+                  suspicious messages, URLs, QR codes, and images. Supports
+                  English, Telugu, and Hindi to help users recognize potential
+                  digital scams and stay safer online.
+                </p>
+
+                <div className="project-tags">
+                  <span>Cybersecurity</span>
+                  <span>React</span>
+                  <span>FastAPI</span>
+                  <span>Supabase</span>
+                </div>
+
+                <a
+                  className="project-link"
+                  href="https://hemanthayyangar-lgtm.github.io/Scamlens/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>EXPLORE PROJECT</span>
+                  <ExternalLink size={16} />
+                </a>
               </article>
             </div>
+
+            {/* PROJECT 02 — DETAILED OVERVIEW PANEL */}
+            {isProjectOverviewOpen && (
+              <div
+                className={`project-overview-backdrop ${isProjectOverviewClosing ? "is-closing" : ""}`}
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget)
+                    closeProjectOverview();
+                }}
+              >
+                <section
+                  className={`project-overview-panel ${isProjectOverviewClosing ? "is-closing" : ""}`}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="project-overview-title"
+                  aria-describedby="project-overview-intro"
+                >
+                  <div className="project-overview-topline">
+                    <span>PROJECT_02 / ROBOTICS</span>
+                    <span className="project-overview-status">
+                      BASIC WORKING PROTOTYPE
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="project-overview-close"
+                    onClick={closeProjectOverview}
+                    aria-label="Close project overview"
+                  >
+                    <X size={20} />
+                  </button>
+
+                  <div className="project-overview-heading-block">
+                    <p className="project-overview-kicker">
+                      ROBOTICS / FIRE SAFETY / EMERGENCY RESPONSE
+                    </p>
+                    <h2 id="project-overview-title">
+                      Smart Firefighting
+                      <span>and Rescue Robot</span>
+                    </h2>
+                    <p
+                      id="project-overview-intro"
+                      className="project-overview-lead"
+                    >
+                      My team and I developed this basic working prototype to
+                      demonstrate smartphone-based manual control, four-wheel
+                      movement, and a water-spraying mechanism. In this
+                      showcase, I'll walk you through what we have built and how
+                      our prototype works. This is our first step toward
+                      developing a more capable firefighting and rescue support
+                      system.
+                    </p>
+                    <p className="project-overview-showcase">
+                      MSME Idea Hackathon 6.0 – Project Showcase
+                    </p>
+                    <div className="project-overview-tracker">
+                      <span className="tracker-label">DEVELOPMENT STATUS</span>
+                      <strong>Working Prototype</strong>
+                      <span>
+                        Basic model built · Initial demonstration completed
+                      </span>
+                    </div>
+                  </div>
+
+                  <section className="overview-section overview-video-section">
+                    <div className="overview-video-heading">
+                      <span className="overview-index">
+                        PROTOTYPE DEMONSTRATION
+                      </span>
+                      <h3>Watch the Working Model</h3>
+                      <p>
+                        Here, I'll show you our working prototype in action,
+                        including its movement, smartphone control, and
+                        water-spraying mechanism.
+                      </p>
+                    </div>
+                    <video
+                      className="project-prototype-video"
+                      controls
+                      playsInline
+                      preload="metadata"
+                      aria-label="Smart Firefighting and Rescue Robot prototype demonstration"
+                    >
+                      <source
+                        src={`${import.meta.env.BASE_URL}videos/Smart fire fighting robot.mp4`}
+                        type="video/mp4"
+                      />
+                      Your browser does not support the video element.
+                    </video>
+                    <p className="overview-video-caption">
+                      This video shows the features our team has implemented so
+                      far. AI-based detection and advanced rescue capabilities
+                      are future enhancements, not features of the current
+                      prototype.
+                    </p>
+                  </section>
+
+                  <div className="project-overview-sections">
+                    <article className="overview-section overview-section-wide">
+                      <span className="overview-index">01 / OVERVIEW</span>
+                      <h3>Project Overview</h3>
+                      <p>
+                        We chose this problem because firefighters may have to
+                        work in places affected by heat, smoke, hazardous gases,
+                        or unsafe structures. Approaching these areas can put
+                        their safety at risk. Through this project, our team is
+                        exploring how a remotely operated ground robot could
+                        provide initial support. Our current prototype
+                        demonstrates the basic robotic platform and water
+                        spraying; advanced sensing and intelligent functions are
+                        part of our future development plans.
+                      </p>
+                    </article>
+
+                    <article className="overview-section">
+                      <span className="overview-index">02 / THE CHALLENGE</span>
+                      <h3>Problem Statement</h3>
+                      <p>
+                        The challenge we focused on is how to reduce the need
+                        for firefighters to approach a potentially dangerous
+                        area just to make an initial assessment. We believe a
+                        compact, remotely operated robot could help create some
+                        distance between responders and an immediate hazard. Our
+                        present prototype is an early demonstration model; it
+                        does not yet perform autonomous assessment or victim
+                        detection.
+                      </p>
+                    </article>
+
+                    <article className="overview-section">
+                      <span className="overview-index">03 / THE APPROACH</span>
+                      <h3>Proposed Solution</h3>
+                      <p>
+                        To demonstrate our approach, we built a four-wheeled
+                        robot that we can control manually using a smartphone.
+                        We can move the robot and operate its water-spraying
+                        mechanism during a controlled demonstration. Our next
+                        goal is to build on this model by adding sensing,
+                        monitoring, and assistance capabilities. These advanced
+                        functions are not implemented in our current prototype.
+                      </p>
+                    </article>
+
+                    <article className="overview-section overview-section-wide">
+                      <span className="overview-index">
+                        04 / CORE CAPABILITIES
+                      </span>
+                      <h3>Key Features &amp; Technologies</h3>
+                      <div className="overview-feature-grid">
+                        <div>
+                          <strong>Four-wheel movement</strong>
+                          <span>
+                            Our team implemented and demonstrated movement using
+                            the four-wheel chassis.
+                          </span>
+                        </div>
+                        <div>
+                          <strong>Smartphone remote control</strong>
+                          <span>
+                            We use a smartphone for manual movement and
+                            operation of the robot.
+                          </span>
+                        </div>
+                        <div>
+                          <strong>Water-spraying mechanism</strong>
+                          <span>
+                            Our team demonstrated the water-spraying mechanism
+                            in a controlled fire test.
+                          </span>
+                        </div>
+                        <div>
+                          <strong>Basic robotic integration</strong>
+                          <span>
+                            We assembled the initial mechanical and electronic
+                            parts into a working prototype.
+                          </span>
+                        </div>
+                      </div>
+                      <p className="overview-method-note">
+                        <strong>Planned future enhancements:</strong> AI-based
+                        fire detection, thermal imaging, SOS alerts, autonomous
+                        navigation, obstacle avoidance, environmental
+                        monitoring, and victim detection. These capabilities are
+                        not part of the current working prototype.
+                      </p>
+                    </article>
+
+                    <article className="overview-section overview-section-wide">
+                      <span className="overview-index">05 / SYSTEM NEEDS</span>
+                      <h3>Project Requirements</h3>
+                      <p className="overview-requirements-note">
+                        To build and demonstrate our current model, we brought
+                        together the following basic system elements. This list
+                        describes the main requirements of the prototype.
+                      </p>
+                      <div className="overview-chip-list">
+                        <span>Four-wheel robot chassis</span>
+                        <span>Motorised movement system</span>
+                        <span>Smartphone-based manual control</span>
+                        <span>Water pump and spray nozzle</span>
+                        <span>Power supply and control electronics</span>
+                      </div>
+                    </article>
+
+                    <article className="overview-section">
+                      <span className="overview-index">
+                        06 / WHERE IT CAN HELP
+                      </span>
+                      <h3>Scope &amp; Applications</h3>
+                      <p>
+                        As we develop and validate the system further, we see
+                        potential applications in fire and emergency services,
+                        industrial facilities, warehouses, chemical and
+                        petroleum sites, transport hubs, and disaster-management
+                        operations. These are possible future application areas.
+                        Our current model is a basic prototype for demonstration
+                        and is not a field-ready firefighting product.
+                      </p>
+                    </article>
+
+                    <article className="overview-section">
+                      <span className="overview-index">
+                        07 / DEVELOPMENT ROADMAP
+                      </span>
+                      <h3>Development Status</h3>
+                      <p>
+                        Our four-member team has assembled and demonstrated a
+                        basic working prototype. So far, we have demonstrated
+                        smartphone-based manual control, four-wheel movement,
+                        and water spraying. We have not yet implemented AI
+                        functions, thermal imaging, SOS alerts, autonomous
+                        navigation, or advanced rescue features. These remain
+                        part of our future development roadmap.
+                      </p>
+                      <div className="overview-roadmap">
+                        <span>
+                          <b>COMPLETED</b> Basic robot prototype assembled
+                        </span>
+                        <span>
+                          <b>DEMO</b> Remote movement and water spraying
+                          showcased
+                        </span>
+                        <span>
+                          <b>NEXT</b> Improve chassis and system reliability
+                        </span>
+                        <span>
+                          <b>FUTURE</b> Add sensors, thermal imaging, and SOS
+                          alerts
+                        </span>
+                        <span>
+                          <b>FUTURE</b> Explore AI-assisted detection and
+                          autonomous functions
+                        </span>
+                      </div>
+                    </article>
+
+                    <article className="overview-section overview-section-wide">
+                      <span className="overview-index">
+                        08 / EXPECTED IMPACT
+                      </span>
+                      <h3>Expected Outcomes</h3>
+                      <ul className="overview-outcomes">
+                        <li>
+                          We have demonstrated the basic concept of a remotely
+                          operated firefighting robot.
+                        </li>
+                        <li>
+                          Our prototype gives us a starting point for adding
+                          further safety and monitoring features.
+                        </li>
+                        <li>
+                          Working as a four-member team has given us practical
+                          experience in robotics, hardware integration, and
+                          prototype testing.
+                        </li>
+                        <li>
+                          We aim to use what we have built as a foundation for a
+                          more capable firefighting and rescue support system.
+                        </li>
+                      </ul>
+                    </article>
+                  </div>
+
+                  <div className="project-overview-footer">
+                    <span>BASIC WORKING PROTOTYPE / FUTURE DEVELOPMENT</span>
+                    <button type="button" onClick={closeProjectOverview}>
+                      CLOSE OVERVIEW <X size={15} />
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
 
             <div className="projects-bottom">
               <button
                 className="projects-back"
-                onClick={() => setPage("about")}
+                onClick={() => navigateTo("about")}
+                disabled={transitionPhase !== "idle"}
               >
                 <ArrowLeft size={16} />
                 <span>BACK TO ABOUT</span>
@@ -492,7 +1041,8 @@ export default function App() {
 
               <button
                 className="projects-back"
-                onClick={() => setPage("career")}
+                onClick={() => navigateTo("career")}
+                disabled={transitionPhase !== "idle"}
               >
                 <ShieldCheck size={16} />
                 <span>CAREER PROFILE</span>
@@ -501,7 +1051,8 @@ export default function App() {
 
               <button
                 className="projects-back"
-                onClick={() => setPage("contact")}
+                onClick={() => navigateTo("contact")}
+                disabled={transitionPhase !== "idle"}
               >
                 <span>CONTACT ME</span>
                 <ArrowUpRight size={15} />
@@ -513,41 +1064,17 @@ export default function App() {
             </div>
           </div>
 
-          <footer className="cyber-footer">
-            <span>HVA // DIGITAL PORTFOLIO</span>
-            <span>LEARN. BUILD. SECURE.</span>
-            <span>EST. {new Date().getFullYear()}</span>
-          </footer>
+          {renderFooter()}
         </section>
       )}
 
-      {/* CAREER PROFILE SCREEN */}
+      {/* =====================================
+          CAREER PROFILE SCREEN
+      ====================================== */}
+
       {page === "career" && (
-        <section className="career-section">
+        <section className={`career-section ${getPageTransitionClass()}`}>
           <div className="about-grid-bg" />
-
-          <nav className="cyber-nav">
-            <a
-              className="cyber-logo"
-              href="#career"
-              onClick={(event) => {
-                event.preventDefault();
-                setPage("about");
-              }}
-            >
-              <ShieldCheck size={23} />
-              <span>
-                HVA<span className="gold">.SECURITY</span>
-              </span>
-            </a>
-
-            <div className="cyber-nav-status">
-              <span className="status-dot" />
-              CAREER MODULE ONLINE
-            </div>
-
-            <span className="nav-index">03 / CAREER</span>
-          </nav>
 
           <div className="career-content" id="career">
             <div className="section-kicker">
@@ -567,6 +1094,8 @@ export default function App() {
             </p>
 
             <div className="career-grid">
+              {/* EDUCATION */}
+
               <article className="career-card">
                 <div className="career-card-icon">
                   <GraduationCap size={32} />
@@ -582,6 +1111,8 @@ export default function App() {
                 <p>Andhra Pradesh, India</p>
                 <p>Currently pursuing third year.</p>
               </article>
+
+              {/* TECHNICAL INTERESTS */}
 
               <article className="career-card">
                 <div className="career-card-icon">
@@ -601,6 +1132,8 @@ export default function App() {
                   <span>Computer Networking</span>
                 </div>
               </article>
+
+              {/* CERTIFICATIONS */}
 
               <article className="career-card">
                 <div className="career-card-icon">
@@ -626,6 +1159,8 @@ export default function App() {
                   [course in progress...]
                 </p>
               </article>
+
+              {/* CAREER GOAL */}
 
               <article className="career-card">
                 <div className="career-card-icon">
@@ -654,7 +1189,8 @@ export default function App() {
             <div className="career-bottom">
               <button
                 className="projects-back"
-                onClick={() => setPage("projects")}
+                onClick={() => navigateTo("projects")}
+                disabled={transitionPhase !== "idle"}
               >
                 <ArrowLeft size={16} />
                 <span>BACK TO PROJECTS</span>
@@ -662,7 +1198,8 @@ export default function App() {
 
               <button
                 className="projects-back"
-                onClick={() => setPage("contact")}
+                onClick={() => navigateTo("contact")}
+                disabled={transitionPhase !== "idle"}
               >
                 <span>CONTACT ME</span>
                 <ArrowRight size={16} />
@@ -670,43 +1207,19 @@ export default function App() {
             </div>
           </div>
 
-          <footer className="cyber-footer">
-            <span>HVA // DIGITAL PORTFOLIO</span>
-            <span>LEARN. BUILD. SECURE.</span>
-            <span>EST. {new Date().getFullYear()}</span>
-          </footer>
+          {renderFooter()}
         </section>
       )}
 
-      {/* CONTACT SCREEN */}
+      {/* =====================================
+          CONTACT SCREEN
+      ====================================== */}
+
       {page === "contact" && (
-        <section className="contact-section">
+        <section className={`contact-section ${getPageTransitionClass()}`}>
           <div className="about-grid-bg" />
           <div className="about-glow about-glow-one" />
           <div className="about-glow about-glow-two" />
-
-          <nav className="cyber-nav">
-            <a
-              className="cyber-logo"
-              href="#contact"
-              onClick={(event) => {
-                event.preventDefault();
-                setPage("about");
-              }}
-            >
-              <ShieldCheck size={23} />
-              <span>
-                HVA<span className="gold">.SECURITY</span>
-              </span>
-            </a>
-
-            <div className="cyber-nav-status">
-              <span className="status-dot" />
-              CONTACT MODULE ONLINE
-            </div>
-
-            <span className="nav-index">04 / CONTACT</span>
-          </nav>
 
           <div className="contact-content" id="contact">
             <div className="section-kicker">
@@ -725,12 +1238,15 @@ export default function App() {
               connect, share ideas, and explore opportunities to learn and build
               meaningful projects together.
             </p>
+
             <div className="contact-availability">
               <span className="status-dot" />
-              <span>OPEN TO INTERNSHIPS & COLLABORATIONS</span>
+              <span>OPEN TO INTERNSHIPS &amp; COLLABORATIONS</span>
             </div>
 
             <div className="contact-grid">
+              {/* LINKEDIN */}
+
               <a
                 className="contact-card"
                 href="https://www.linkedin.com/in/hemanth-venkata-ayyangar-n-164a66387/"
@@ -753,12 +1269,16 @@ export default function App() {
 
                 <div className="contact-card-copy">
                   <span className="contact-label">PROFESSIONAL NETWORK</span>
+
                   <h2>LinkedIn</h2>
+
                   <p>Connect with me professionally.</p>
                 </div>
 
                 <ArrowUpRight className="contact-arrow" size={21} />
               </a>
+
+              {/* GITHUB */}
 
               <a
                 className="contact-card"
@@ -782,12 +1302,16 @@ export default function App() {
 
                 <div className="contact-card-copy">
                   <span className="contact-label">CODE &amp; PROJECTS</span>
+
                   <h2>GitHub</h2>
+
                   <p>Explore my repositories and projects.</p>
                 </div>
 
                 <ArrowUpRight className="contact-arrow" size={21} />
               </a>
+
+              {/* EMAIL */}
 
               <a
                 className="contact-card contact-card-email"
@@ -799,7 +1323,9 @@ export default function App() {
 
                 <div className="contact-card-copy">
                   <span className="contact-label">DIRECT CONTACT</span>
+
                   <h2>Email Me</h2>
+
                   <p>hemanthayyangar@gmail.com</p>
                 </div>
 
@@ -810,7 +1336,8 @@ export default function App() {
             <div className="contact-bottom">
               <button
                 className="projects-back"
-                onClick={() => setPage("projects")}
+                onClick={() => navigateTo("projects")}
+                disabled={transitionPhase !== "idle"}
               >
                 <ArrowLeft size={16} />
                 <span>BACK TO PROJECTS</span>
@@ -818,7 +1345,8 @@ export default function App() {
 
               <button
                 className="projects-back"
-                onClick={() => setPage("about")}
+                onClick={() => navigateTo("about")}
+                disabled={transitionPhase !== "idle"}
               >
                 <ArrowLeft size={16} />
                 <span>BACK TO ABOUT</span>
@@ -826,11 +1354,7 @@ export default function App() {
             </div>
           </div>
 
-          <footer className="cyber-footer">
-            <span>HVA // DIGITAL PORTFOLIO</span>
-            <span>LEARN. BUILD. SECURE.</span>
-            <span>EST. {new Date().getFullYear()}</span>
-          </footer>
+          {renderFooter()}
         </section>
       )}
     </>
