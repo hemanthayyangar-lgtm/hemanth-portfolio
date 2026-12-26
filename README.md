@@ -1,16 +1,42 @@
-# React + Vite
+# HVA.SECURITY
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+### Personal Portfolio — Cybersecurity & Technology
 
-Currently, two official plugins are available:
+HVA.SECURITY is my personal portfolio website, designed to showcase my profile, projects, technical interests, and development journey in cybersecurity and technology.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Key Sections
 
-## React Compiler
+- **About:** Introduction and professional profile.
+- **Projects:** Selected projects with descriptions and links to live demos.
+- **Career:** Academic background and career-related information.
+- **Contact:** Ways to connect with me.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Technology Stack
 
-## Expanding the Oxlint configuration
+| **Component** | **Technologies** |
+| --- | --- |
+| Frontend | React, JavaScript |
+| Build Tool | Vite |
+| Styling | CSS3 |
+| Icons | Lucide React |
+| Deployment | GitHub Pages |
+| Version Control | Git, GitHub |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Live Website
+
+- **Portfolio:** [HVA.SECURITY](https://hemanthayyangar-lgtm.github.io/hemanth-portfolio/)
+
+## Design & Development
+
+- Dark-themed interface with gold accents.
+- Responsive layout for desktop and mobile devices.
+- Custom styling, animations, and interactive navigation.
+- Project-focused layout for easy exploration.
+
+## Project Objective
+
+To create a professional online presence that presents my work, projects, and interests in cybersecurity and technology.
+
+---
+
+**HVA.SECURITY — Beyond the Screen.**
